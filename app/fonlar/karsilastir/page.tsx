@@ -91,7 +91,7 @@ export default function FundComparePage() {
                 href={`/fonlar/karsilastir?kod=${g.rows.slice(0, 5).map((f) => f.code).join(",")}`}
                 className="text-sm text-accent hover:underline"
               >
-                İlk 5'i grafikte karşılaştır →
+                {"İlk 5'i grafikte karşılaştır →"}
               </Link>
             </div>
             <p className="text-sm text-muted">{g.about}</p>
