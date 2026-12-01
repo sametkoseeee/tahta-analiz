@@ -54,6 +54,22 @@ def fetch_quotes(codes):
         threads=True,
         progress=False,
     )
+    # Yahoo'nun günlük çubuklarında bazen koca bir işlem günü tümüyle eksik oluyor (2 Kasım ve 30 Kasım 2026:
+    # değişim cuma kapanışına göre hesaplandı, GZNMI iki tavanı tek günde +%21 gösterdi). Saatlik çubuklarda
+    # o gün bulunuyor; eksik günün kapanışı için son saatlik çubuk kullanılır (tek toplu istek).
+    try:
+        hourly = yf.download(
+            [f"{c}.IS" for c in codes],
+            period="5d",
+            interval="60m",
+            group_by="ticker",
+            auto_adjust=False,
+            threads=True,
+            progress=False,
+        )
+    except Exception as e:  # saatlik veri yalnızca yedek; alınamazsa eski davranış sürer
+        print("saatlik veri alınamadı:", e)
+        hourly = None
     now = datetime.now(timezone.utc).isoformat()
     rows = []
     for code in codes:
@@ -70,8 +86,18 @@ def fetch_quotes(codes):
         # Gece verisi yoksa ya da eskiyse Yahoo'nun bir önceki çubuğuna düşülür.
         older = {d: c for d, c in stored_closes(code).items() if d < day}
         yahoo_prev_day = closes.index[-2].strftime("%Y-%m-%d") if len(closes) > 1 else ""
-        if older and max(older) >= yahoo_prev_day:
+        hourly_prev = {}
+        if hourly is not None and sym in hourly.columns.get_level_values(0):
+            hc = hourly[sym]["Close"].dropna()
+            for ts, c in hc.items():  # her gün için son saatlik çubuk
+                d = ts.strftime("%Y-%m-%d")
+                if d < day:
+                    hourly_prev[d] = c
+        hourly_day = max(hourly_prev) if hourly_prev else ""
+        if older and max(older) >= max(yahoo_prev_day, hourly_day):
             prev = num(older[max(older)])
+        elif hourly_day > yahoo_prev_day:
+            prev = num(hourly_prev[hourly_day])
         else:
             prev = num(closes.iloc[-2]) if len(closes) > 1 else None
         # Bedelsiz / bölünme günü Yahoo önceki kapanışı düzeltmeden verebilir (günlük sınır %10)
