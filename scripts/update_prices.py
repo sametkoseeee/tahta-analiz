@@ -94,12 +94,19 @@ def fetch_quotes(codes):
                 if d < day:
                     hourly_prev[d] = c
         hourly_day = max(hourly_prev) if hourly_prev else ""
-        if older and max(older) >= max(yahoo_prev_day, hourly_day):
-            prev = num(older[max(older)])
-        elif hourly_day > yahoo_prev_day:
+        # En yeni günün kapanışı alınır. Aynı gün birden çok kaynakta varsa önce Yahoo günlük çubuğu (resmi kapanış),
+        # sonra gece verisi, en son saatlik çubuk. Gece verisi tek başına güvenilmez: GitHub zamanlayıcısı 1 Aralık 2026'da
+        # 15 saat gecikip seans içinde çalıştı ve sabahki fiyatı günün kapanışı diye kaydetti (IEYHO +%22 göründü).
+        stored_day = max(older) if older else ""
+        latest = max(yahoo_prev_day, stored_day, hourly_day)
+        if latest and latest == yahoo_prev_day:
+            prev = num(closes.iloc[-2])
+        elif latest and latest == stored_day:
+            prev = num(older[stored_day])
+        elif latest:
             prev = num(hourly_prev[hourly_day])
         else:
-            prev = num(closes.iloc[-2]) if len(closes) > 1 else None
+            prev = None
         # Bedelsiz / bölünme günü Yahoo önceki kapanışı düzeltmeden verebilir (günlük sınır %10)
         if price and prev and not 0.8 <= price / prev <= 1.25:
             prev = None

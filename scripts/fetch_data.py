@@ -411,8 +411,14 @@ def fetch(code: str):
 
     hist = t.history(period="5y", interval="1d", auto_adjust=False)
     prices = []
+    # İş günü 18:30'dan (TSİ) önce çalışırsa bugünün çubuğu henüz kapanış değildir; kaydedilmez.
+    # (GitHub zamanlayıcısı gecikip seans içinde çalışabiliyor: 1 Aralık 2026 sabahki fiyat kapanış sanıldı.)
+    now_tr = datetime.now(timezone(timedelta(hours=3)))
+    open_day = now_tr.strftime("%Y-%m-%d") if now_tr.hour * 60 + now_tr.minute < 18 * 60 + 30 else None
     if not hist.empty:
         for idx, r in hist.iterrows():
+            if idx.strftime("%Y-%m-%d") == open_day:
+                continue
             c = clean(r["Close"])
             if c is not None:
                 prices.append({"d": idx.strftime("%Y-%m-%d"), "c": round(c, 4), "v": int(clean(r["Volume"]) or 0)})
