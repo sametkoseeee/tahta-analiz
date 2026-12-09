@@ -10,7 +10,7 @@ import json
 import math
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -44,6 +44,31 @@ def stored_closes(code):
         return {}
 
 
+def official_prev_closes(codes):
+    """Yahoo'nun anlık fiyat ekranındaki resmi önceki kapanış ({kod: (işlem günü, önceki kapanış)}).
+    Günlük çubuklarda gün eksik olduğunda saatlik veri son işlemi verir, Borsa İstanbul'un kapanış fiyatını değil
+    (8 Aralık 2026: TUCLK son işlem 0,92, resmi kapanış 0,94 → değişim %8,5 yerine %10,9 göründü)."""
+    from yfinance.data import YfData
+    out = {}
+    data = YfData()
+    for i in range(0, len(codes), 150):
+        syms = ",".join(f"{c}.IS" for c in codes[i:i + 150])
+        try:
+            res = data.get_raw_json(
+                "https://query1.finance.yahoo.com/v7/finance/quote",
+                params={"symbols": syms, "fields": "regularMarketPreviousClose,regularMarketTime"},
+            )["quoteResponse"]["result"]
+        except Exception as e:  # yalnızca iyileştirme; alınamazsa eski yöntem sürer
+            print("resmi önceki kapanış alınamadı:", e)
+            continue
+        for q in res:
+            prev, ts = num(q.get("regularMarketPreviousClose")), q.get("regularMarketTime")
+            if prev and ts:
+                day = datetime.fromtimestamp(ts, timezone(timedelta(hours=3))).strftime("%Y-%m-%d")
+                out[q["symbol"].removesuffix(".IS")] = (day, prev)
+    return out
+
+
 def fetch_quotes(codes):
     df = yf.download(
         [f"{c}.IS" for c in codes],
@@ -70,7 +95,8 @@ def fetch_quotes(codes):
     except Exception as e:  # saatlik veri yalnızca yedek; alınamazsa eski davranış sürer
         print("saatlik veri alınamadı:", e)
         hourly = None
-    now = datetime.now(timezone.utc).isoformat()
+    official = official_prev_closes(codes)
+    now =datetime.now(timezone.utc).isoformat()
     rows = []
     for code in codes:
         sym = f"{code}.IS"
@@ -107,6 +133,9 @@ def fetch_quotes(codes):
             prev = num(hourly_prev[hourly_day])
         else:
             prev = None
+        # Resmi önceki kapanış, aynı işlem gününe aitse her şeyden önce gelir
+        if code in official and official[code][0] == day:
+            prev = official[code][1]
         # Bedelsiz / bölünme günü Yahoo önceki kapanışı düzeltmeden verebilir (günlük sınır %10)
         if price and prev and not 0.8 <= price / prev <= 1.25:
             prev = None
